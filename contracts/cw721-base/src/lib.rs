@@ -27,6 +27,93 @@ pub const CONTRACT_VERSION: &str = env!("CARGO_PKG_VERSION");
 )]
 pub type Extension = DefaultOptionalNftExtension;
 
+/// `cw721-base` contains nft and collection extension explicitly defining `NftExtension` for metadata on chain for ease of use.
+/// There are 2 possibiities for using metadata on chain:
+///
+/// cw721-metadata-onchain:
+///
+/// ```rust
+/// // instantiate:
+/// let contract = Cw721MetadataContract::default();
+/// let info = mock_info(CREATOR, &[]);
+/// let init_msg = Cw721InstantiateMsg {
+///     name: "SpaceShips".to_string(),
+///     symbol: "SPACE".to_string(),
+///     collection_info_extension: None,
+///     minter: None,
+///     creator: None,
+///     withdraw_address: None,
+/// };
+/// // ...
+/// // mint:
+/// let token_id = "Enterprise";
+/// let token_uri = Some("https://starships.example.com/Starship/Enterprise.json".into());
+/// let extension = Some(NftExtensionMsg {
+///     description: Some("description1".into()),
+///     name: Some("name1".to_string()),
+///     attributes: Some(vec![Trait {
+///         display_type: None,
+///         trait_type: "type1".to_string(),
+///         value: "value1".to_string(),
+///     }]),
+///     ..NftExtensionMsg::default()
+/// });
+/// let exec_msg = ExecuteMsg::Mint {
+///     token_id: token_id.to_string(),
+///     owner: "john".to_string(),
+///     token_uri: token_uri.clone(),
+///     extension: extension.clone(),
+/// };
+/// // ...
+/// ```
+///
+/// cw721-base with metadata onchain:
+/// ```rust
+/// // instantiate:
+/// let contract = Cw721Contract::<
+///     DefaultOptionalNftExtension, // use `Option<Empty>` for no nft metadata
+///     DefaultOptionalNftExtensionMsg, // use `Option<Empty>` for no nft metadata
+///     DefaultOptionalCollectionExtension, // use `Option<Empty>` for no collection metadata
+///     DefaultOptionalCollectionExtensionMsg, // use `Option<Empty>` for no collection metadata
+///     Empty,
+///     Empty,
+///     Empty,
+/// >::default();
+/// let info = mock_info(CREATOR, &[]);
+/// let init_msg = Cw721InstantiateMsg {
+///     name: "SpaceShips".to_string(),
+///     symbol: "SPACE".to_string(),
+///     collection_info_extension: None,
+///     minter: None,
+///     creator: None,
+///     withdraw_address: None,
+/// };
+/// //...
+/// // mint:
+/// let token_id = "Enterprise";
+/// let token_uri = Some("https://starships.example.com/Starship/Enterprise.json".into());
+/// let extension = Some(NftExtensionMsg {
+///     description: Some("description1".into()),
+///     name: Some("name1".to_string()),
+///     attributes: Some(vec![Trait {
+///         display_type: None,
+///         trait_type: "type1".to_string(),
+///         value: "value1".to_string(),
+///     }]),
+///     ..NftExtensionMsg::default()
+/// });
+/// let exec_msg = Cw721ExecuteMsg::<
+///     DefaultOptionalNftExtensionMsg,
+///     DefaultOptionalCollectionExtensionMsg,
+///     Empty,
+/// >::Mint {
+///     token_id: token_id.to_string(),
+///     owner: "john".to_string(),
+///     token_uri: token_uri.clone(),
+///     extension: extension.clone(), // use `extension: None` for no metadata
+/// };
+/// //...
+/// ```
 pub mod entry {
 
     use super::*;
@@ -119,5 +206,91 @@ pub mod entry {
             Empty,
         >::default();
         contract.migrate(deps, env, msg, CONTRACT_NAME, CONTRACT_VERSION)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use cosmwasm_std::testing::{mock_dependencies, mock_env, mock_info};
+    use cw721::traits::{Cw721Execute, Cw721Query};
+    use cw721::{
+        msg::{Cw721ExecuteMsg, Cw721InstantiateMsg, NftExtensionMsg},
+        state::Trait,
+        NftExtension,
+    };
+
+    const CREATOR: &str = "creator";
+
+    // here we test cw721-base can be used with nft extension, test without nft extension is already covered in package tests
+    #[test]
+    fn use_metadata_extension() {
+        let mut deps = mock_dependencies();
+        let contract = Cw721Contract::<
+            DefaultOptionalNftExtension,
+            DefaultOptionalNftExtensionMsg,
+            DefaultOptionalCollectionExtension,
+            DefaultOptionalCollectionExtensionMsg,
+            Empty,
+            Empty,
+            Empty,
+        >::default();
+        let info = mock_info(CREATOR, &[]);
+        let init_msg = Cw721InstantiateMsg {
+            name: "SpaceShips".to_string(),
+            symbol: "SPACE".to_string(),
+            collection_info_extension: None,
+            minter: None,
+            creator: None,
+            withdraw_address: None,
+        };
+        contract
+            .instantiate(deps.as_mut(), &mock_env(), &info.clone(), init_msg)
+            .unwrap();
+
+        let token_id = "Enterprise";
+        let token_uri = Some("https://starships.example.com/Starship/Enterprise.json".into());
+        let extension = Some(NftExtensionMsg {
+            description: Some("description1".into()),
+            name: Some("name1".to_string()),
+            attributes: Some(vec![Trait {
+                display_type: None,
+                trait_type: "type1".to_string(),
+                value: "value1".to_string(),
+            }]),
+            ..NftExtensionMsg::default()
+        });
+        let exec_msg = Cw721ExecuteMsg::<
+            DefaultOptionalNftExtensionMsg,
+            DefaultOptionalCollectionExtensionMsg,
+            Empty,
+        >::Mint {
+            token_id: token_id.to_string(),
+            owner: "john".to_string(),
+            token_uri: token_uri.clone(),
+            extension: extension.clone(),
+        };
+        contract
+            .execute(deps.as_mut(), &mock_env(), &info, exec_msg)
+            .unwrap();
+
+        let res = contract
+            .query_nft_info(deps.as_ref().storage, token_id.into())
+            .unwrap();
+        assert_eq!(res.token_uri, token_uri);
+        assert_eq!(
+            res.extension,
+            Some(NftExtension {
+                description: Some("description1".into()),
+                name: Some("name1".to_string()),
+                attributes: Some(vec![Trait {
+                    display_type: None,
+                    trait_type: "type1".to_string(),
+                    value: "value1".to_string(),
+                }]),
+                ..NftExtension::default()
+            })
+        );
     }
 }

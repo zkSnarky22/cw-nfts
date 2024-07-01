@@ -15,6 +15,7 @@ documentation = { workspace = true }
 rust-version  = { workspace = true }
 
 [lib]
+doctest      = false # disable doc tests
 crate-type = ["cdylib", "rlib"]
 
 [features]
